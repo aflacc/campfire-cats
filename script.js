@@ -286,12 +286,15 @@ async function generateGif() {
 
 	gif.finish();
 	var blob = new Blob([gif.bytes()], { type: "image/gif" });
-	var download = document.getElementById("gifDownload");
-	if (download.hasAttribute("href")) URL.revokeObjectURL(download.href);
-	download.href = URL.createObjectURL(blob);
-	// keep a clickable link in case the browser blocks an automatic download
-	download.hidden = false;
-	download.click();
+	window.saveAs(blob, "generated.gif");
+	
+	// lowk way too much.
+	// var download = document.getElementById("gifDownload");
+	// if (download.hasAttribute("href")) URL.revokeObjectURL(download.href);
+	// download.href = URL.createObjectURL(blob);
+	// // keep a clickable link in case the browser blocks an automatic download
+	// download.hidden = false;
+	// download.click();
 }
 
 // wip, likely will break.
