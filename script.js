@@ -208,6 +208,95 @@ createObject("cat", 380, 125, true)
 // and finally
 changeObjectCount()
 
+// render each campfire frame with the current arrangement of cats and campfires
+async function generateGif() {
+	var scene = document.getElementById("canvas");
+	var canvas = document.createElement("canvas");
+	canvas.width = scene.clientWidth;
+	canvas.height = scene.clientHeight;
+	var ctx = canvas.getContext("2d", { willReadFrequently: true });
+	ctx.imageSmoothingEnabled = false;
+
+	var background = getComputedStyle(root).backgroundColor;
+	var sprites = Array.from(scene.querySelectorAll(".img_obj"))
+		.filter(img => img.getClientRects().length > 0);
+	await Promise.all(sprites.map(img => img.decode()));
+	sprites = sprites.map(img => ({
+		img: img,
+		x: img.offsetLeft,
+		y: img.offsetTop,
+		width: img.offsetWidth,
+		height: img.offsetHeight,
+		zIndex: Number(img.style.zIndex),
+		flipped: img.style.transform === "scaleX(-1)",
+		campfire: img.src === new URL(images.campfire, document.baseURI).href
+	})).sort((a, b) => a.zIndex - b.zIndex);
+
+	var animated = sprites.some(sprite => sprite.campfire);
+	if (animated && typeof ImageDecoder === "undefined") {
+		throw new Error("animated GIF export is not supported by this browser");
+	}
+
+	var { GIFEncoder, quantize, applyPalette } =
+		await import("https://cdn.jsdelivr.net/npm/gifenc@1.0.3/+esm");
+	var gif = GIFEncoder();
+	var decoder;
+	try {
+		if (animated) {
+			var response = await fetch(images.campfire);
+			if (!response.ok) throw new Error("could not load campfire.gif");
+			decoder = new ImageDecoder({
+				data: await response.arrayBuffer(),
+				type: "image/gif"
+			});
+			await decoder.tracks.ready;
+		}
+
+		// a scene without campfires only needs one frame
+		var frameCount = decoder ? decoder.tracks.selectedTrack.frameCount : 1;
+		for (let i = 0; i < frameCount; i++) {
+			var frame = decoder ? (await decoder.decode({ frameIndex: i })).image : null;
+			try {
+				ctx.fillStyle = background;
+				ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+				for (const sprite of sprites) {
+					ctx.save();
+					ctx.translate(sprite.x + (sprite.flipped ? sprite.width : 0), sprite.y);
+					ctx.scale(sprite.flipped ? -1 : 1, 1);
+					ctx.drawImage(sprite.campfire ? frame : sprite.img,
+						0, 0, sprite.width, sprite.height);
+					ctx.restore();
+				}
+
+				var data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+				var palette = quantize(data, 256);
+				gif.writeFrame(applyPalette(data, palette), canvas.width, canvas.height, {
+					palette: palette,
+					delay: frame ? frame.duration / 1000 || 100 : 100,
+					repeat: 0
+				});
+			} finally {
+				if (frame) frame.close();
+			}
+		}
+	} finally {
+		if (decoder) decoder.close();
+	}
+
+	gif.finish();
+	var blob = new Blob([gif.bytes()], { type: "image/gif" });
+	window.saveAs(blob, "generated.gif");
+	
+	// lowk way too much.
+	// var download = document.getElementById("gifDownload");
+	// if (download.hasAttribute("href")) URL.revokeObjectURL(download.href);
+	// download.href = URL.createObjectURL(blob);
+	// // keep a clickable link in case the browser blocks an automatic download
+	// download.hidden = false;
+	// download.click();
+}
+
 // wip, likely will break.
 function generateImage() {
 	//document.getElementById("canvas").style.border = "none";
@@ -215,8 +304,14 @@ function generateImage() {
 	var method = document.getElementById("fileType").value;
 	switch (method) {
 		case 'gif':
-			window.alert("how did you set it to gif");
-			toggleDisabled(false)
+			generateGif()
+				.catch(function(error) {
+					console.error(error);
+					window.alert("could not export GIF: " + error.message);
+				})
+				.finally(function() {
+					toggleDisabled(false);
+				});
 			break;
 		case 'jpeg':
 			domtoimage.toJpeg(document.getElementById('canvas'), { bgcolor: "#ffffff" })
